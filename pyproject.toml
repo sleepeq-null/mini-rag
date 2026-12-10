@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "minirag"
+version = "0.1.0"
+description = "A small, readable, production-shaped Retrieval-Augmented Generation (RAG) engine that runs offline with no API keys"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "sleepeq-null" }]
+keywords = ["rag", "llm", "retrieval", "embeddings", "vector-search", "ai"]
+dependencies = [
+  "numpy>=1.26",
+  "typer>=0.12",
+  "rich>=13.7",
+]
+
+[project.optional-dependencies]
+# Real providers are optional; the engine runs fully offline without them.
+providers = ["httpx>=0.27"]
+dev = ["pytest>=8", "httpx>=0.27"]
+
+[project.scripts]
+minirag = "minirag.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/minirag"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

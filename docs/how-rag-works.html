@@ -1,0 +1,328 @@
+<title>How RAG Works</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+  /* Layout: single reading column; a live retrieval demo sits inline where "retrieval" is explained. */
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --surface-2: #eef1f5;
+    --ink: #161a21;
+    --muted: #5b6472;
+    --line: #dce0e7;
+    --accent: #0e8a8f;        /* teal: retrieval */
+    --accent-2: #6b4ef0;      /* violet: generation */
+    --accent-soft: #d7eeef;
+    --warn: #b4541a;
+    --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --display: "Space Grotesk", var(--sans);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1216; --surface: #171b21; --surface-2: #1e242c; --ink: #e9edf2; --muted: #9aa4b2;
+      --line: #2a313b; --accent: #37c0c4; --accent-2: #9b86ff; --accent-soft: #123034; --warn: #e3914f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1216; --surface: #171b21; --surface-2: #1e242c; --ink: #e9edf2; --muted: #9aa4b2;
+    --line: #2a313b; --accent: #37c0c4; --accent-2: #9b86ff; --accent-soft: #123034; --warn: #e3914f;
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.6; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 760px; margin: 0 auto; padding-inline: max(16px, env(safe-area-inset-left, 0px)) max(16px, env(safe-area-inset-right, 0px)); }
+  .wrap { padding-block: 0; }
+
+  h1, h2, h3 { font-family: var(--display); font-weight: 600; text-wrap: balance; line-height: 1.15; }
+  h2 { font-size: clamp(1.4rem, 1rem + 1.8vw, 2rem); margin: 0 0 .2em; letter-spacing: -0.01em; }
+  h3 { font-size: 1.1rem; margin: 0 0 .3em; }
+  p { margin: 0 0 1em; max-width: 62ch; }
+  a { color: var(--accent); }
+  .eyebrow { font-family: var(--mono); font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 .6em; }
+
+  /* hero */
+  header.hero { padding-block: clamp(40px, 8vw, 84px) 28px; }
+  header.hero h1 { font-size: clamp(2.1rem, 1.2rem + 4.2vw, 3.6rem); letter-spacing: -0.02em; margin: 0 0 .35em; }
+  header.hero .lede { font-size: clamp(1.05rem, .98rem + .5vw, 1.3rem); color: var(--muted); max-width: 54ch; }
+  .tag { display: inline-flex; gap: .5ch; align-items: baseline; font-family: var(--mono); font-size: .72rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: .3em .8em; margin-bottom: 1.6em; }
+  .tag b { color: var(--accent); font-weight: 600; }
+
+  section { padding-block: 26px; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; }
+
+  /* pipeline diagram */
+  .pipe { display: grid; gap: 10px; margin: 8px 0 4px; }
+  .lane { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+  .lane h4 { margin: 0 0 10px; font-family: var(--mono); font-size: .74rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .flow { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; }
+  .step { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .step .n { font-family: var(--mono); font-size: .66rem; color: var(--accent); letter-spacing: .08em; }
+  .step .t { font-weight: 600; font-size: .9rem; }
+  .step .d { font-size: .76rem; color: var(--muted); }
+  .arrow { align-self: center; color: var(--muted); font-size: 1.1rem; flex: 0 0 auto; }
+  .lane.query .step .n { color: var(--accent-2); }
+
+  .stage-label { display: inline-block; font-family: var(--mono); font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; padding: .25em .6em; border-radius: 6px; background: var(--accent-soft); color: var(--accent); margin-bottom: .5em; }
+  .stage-label.gen { background: color-mix(in srgb, var(--accent-2) 16%, transparent); color: var(--accent-2); }
+
+  .callout { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent-2); border-radius: 10px; padding: 14px 16px; margin: 4px 0 2px; }
+  .callout p { margin: 0; }
+  .callout b { color: var(--accent-2); }
+
+  /* interactive demo */
+  .demo { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 18px; margin-top: 12px; }
+  .demo label { display: block; font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+  .qrow { display: flex; gap: 8px; flex-wrap: wrap; }
+  .qrow input { flex: 1 1 240px; min-width: 0; font: inherit; font-size: .98rem; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+  .qrow input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .qrow button { font: inherit; font-weight: 600; padding: 11px 18px; border-radius: 10px; border: 1px solid transparent; background: var(--accent); color: #fff; cursor: pointer; }
+  .qrow button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .chips button { font: inherit; font-size: .8rem; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; padding: .35em .8em; cursor: pointer; }
+  .chips button:hover { color: var(--accent); border-color: var(--accent); }
+
+  .demo-grid { display: grid; grid-template-columns: 1fr; gap: 14px; margin-top: 16px; }
+  @media (min-width: 680px) { .demo-grid { grid-template-columns: 1fr 1fr; } }
+  .panel h4 { margin: 0 0 8px; font-family: var(--mono); font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .cards { display: flex; flex-direction: column; gap: 8px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: var(--bg); transition: border-color .25s, background .25s, opacity .25s; }
+  .card.hit { border-color: var(--accent); background: var(--accent-soft); }
+  .card.dim { opacity: .45; }
+  .card .src { font-family: var(--mono); font-size: .7rem; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; }
+  .card.hit .src { color: var(--accent); }
+  .card .src .score { font-variant-numeric: tabular-nums; }
+  .card .txt { font-size: .82rem; margin-top: 4px; }
+  .card mark { background: color-mix(in srgb, var(--accent) 30%, transparent); color: inherit; padding: 0 .1em; border-radius: 2px; }
+
+  .answer { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font-size: .9rem; }
+  .answer .cite { font-family: var(--mono); font-size: .72rem; color: var(--accent); background: var(--accent-soft); padding: 0 .35em; border-radius: 4px; }
+  .promptbox { font-family: var(--mono); font-size: .76rem; white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 12px; max-height: 200px; overflow: auto; color: var(--muted); }
+  details.prompt { margin-top: 12px; }
+  details.prompt summary { cursor: pointer; font-family: var(--mono); font-size: .74rem; color: var(--muted); }
+
+  footer { padding-block: 30px 48px; border-top: 1px solid var(--line); color: var(--muted); font-size: .86rem; }
+  footer code { font-family: var(--mono); background: var(--surface-2); padding: .1em .4em; border-radius: 4px; font-size: .92em; }
+  .note { font-size: .82rem; color: var(--muted); }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="hero">
+    <span class="tag">A visual walkthrough · <b>retrieval-augmented generation</b></span>
+    <h1>How RAG works</h1>
+    <p class="lede">A language model only knows its training data. Retrieval-Augmented Generation gives it your documents at question time — so it answers from evidence, with citations, instead of guessing. Here is the whole pipeline, with a demo you can drive.</p>
+  </header>
+
+  <section>
+    <p class="eyebrow">The problem</p>
+    <h2>Why a model needs retrieval</h2>
+    <p>A large language model predicts the next token from patterns in its training data. That makes it fluent, but it has two blind spots: it has never seen your private documents, and it knows nothing after its training cutoff. Asked anyway, it will often <b>hallucinate</b> — produce confident text that is simply wrong.</p>
+    <p>RAG closes both gaps without retraining. At question time it finds the most relevant passages from a knowledge base you control and places them in the prompt, then instructs the model to answer <em>only</em> from those passages. The model stops being the source of facts and becomes the thing that reads and summarizes them.</p>
+  </section>
+
+  <section>
+    <p class="eyebrow">The architecture</p>
+    <h2>Two pipelines</h2>
+    <p>RAG has an <b>ingest</b> path that runs once per document and a <b>query</b> path that runs on every question. They meet at the vector store.</p>
+    <div class="pipe">
+      <div class="lane">
+        <h4>Ingest · runs once</h4>
+        <div class="flow">
+          <div class="step"><span class="n">01</span><span class="t">Chunk</span><span class="d">split into passages</span></div>
+          <span class="arrow">→</span>
+          <div class="step"><span class="n">02</span><span class="t">Embed</span><span class="d">text → vector</span></div>
+          <span class="arrow">→</span>
+          <div class="step"><span class="n">03</span><span class="t">Store</span><span class="d">vector database</span></div>
+        </div>
+      </div>
+      <div class="lane query">
+        <h4>Query · runs every question</h4>
+        <div class="flow">
+          <div class="step"><span class="n">01</span><span class="t">Embed query</span><span class="d">same vector space</span></div>
+          <span class="arrow">→</span>
+          <div class="step"><span class="n">02</span><span class="t">Search</span><span class="d">nearest chunks</span></div>
+          <span class="arrow">→</span>
+          <div class="step"><span class="n">03</span><span class="t">Rerank</span><span class="d">drop duplicates</span></div>
+          <span class="arrow">→</span>
+          <div class="step"><span class="n">04</span><span class="t">Generate</span><span class="d">cited answer</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <span class="stage-label">Stage 01 — 02</span>
+    <h2>Chunk, then embed</h2>
+    <p>Documents are split into passages of a few hundred tokens with a little overlap. Chunk size is the central trade-off: too large and one chunk mixes several ideas, blurring its meaning; too small and it loses the context needed to answer. Overlap keeps a sentence that straddles a boundary from being lost.</p>
+    <p>Each chunk is then run through an <b>embedding model</b>, which maps text to a vector — a point in high-dimensional space — so that passages with similar meaning land near each other. That is the trick that lets search match <em>meaning</em> instead of keywords.</p>
+    <div class="callout">
+      <p><b>Similarity is geometry.</b> Once every passage is a vector, "most relevant to the question" becomes "nearest to the question's vector", measured by cosine similarity — the cosine of the angle between them. Retrieval is a distance calculation.</p>
+    </div>
+  </section>
+
+  <section>
+    <span class="stage-label">Stage 03 — retrieval</span>
+    <h2>Watch retrieval happen</h2>
+    <p>Below is a small knowledge base of six passages about how AI works. Ask a question: the demo scores every passage against it, retrieves the closest three, assembles them into a prompt, and writes an answer that cites its sources — the same steps a production RAG system runs.</p>
+
+    <div class="demo">
+      <label for="q">Your question</label>
+      <div class="qrow">
+        <input id="q" type="text" autocomplete="off" value="Why does chunk size matter in RAG?" aria-label="Ask a question">
+        <button id="askBtn" type="button">Retrieve</button>
+      </div>
+      <div class="chips" id="examples" aria-label="Example questions">
+        <button type="button">What is a hallucination?</button>
+        <button type="button">How is similarity measured?</button>
+        <button type="button">What does attention do?</button>
+        <button type="button">What problem does reranking solve?</button>
+      </div>
+
+      <div class="demo-grid">
+        <div class="panel">
+          <h4>Knowledge base · retrieved highlighted</h4>
+          <div class="cards" id="cards"></div>
+        </div>
+        <div class="panel">
+          <h4>Generated answer</h4>
+          <div class="answer" id="answer"></div>
+          <details class="prompt">
+            <summary>See the prompt sent to the model</summary>
+            <div class="promptbox" id="promptbox"></div>
+          </details>
+        </div>
+      </div>
+      <p class="note" style="margin-top:14px;margin-bottom:0">This demo scores passages by overlapping word stems and answers by extracting the best-matching sentences — transparent enough to watch. A real system uses a trained embedding model for semantic search and a language model to write the answer. The mechanics are identical.</p>
+    </div>
+  </section>
+
+  <section>
+    <span class="stage-label">Stage 03b — reranking</span>
+    <h2>Why reranking matters</h2>
+    <p>Plain nearest-neighbour search often returns near-duplicates: three passages that make the same point, crowding out other facts. <b>Maximal Marginal Relevance</b> fixes this by rewarding a passage for being relevant to the query <em>and</em> different from what is already chosen, so the limited context window holds complementary information instead of repetition.</p>
+  </section>
+
+  <section>
+    <span class="stage-label gen">Stage 04 — generation</span>
+    <h2>Grounded generation</h2>
+    <p>The retrieved passages are numbered and placed in the prompt above the question, with one instruction that does most of the work:</p>
+    <div class="callout">
+      <p><b>"Answer only from the context. Cite the passages you use. If the context does not contain the answer, say you don't know."</b> That last clause is the heart of RAG's trustworthiness — it is what turns a confident guesser into a system that admits the limits of its evidence.</p>
+    </div>
+    <p>The model reads the passages, writes an answer in its own words, and attaches citations so a reader can verify every claim against the source. Because the facts come from retrieved evidence rather than the model's memory, hallucination drops sharply and the answer can cover private or up-to-the-minute data the model was never trained on.</p>
+  </section>
+
+  <footer>
+    <p>This page is the companion explainer for <b>mini-rag</b>, a small, readable RAG engine that runs the whole pipeline above offline with no API keys. Clone it and run <code>minirag demo</code> to see retrieval, reranking, and cited generation in your own terminal.</p>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // Knowledge base — the same corpus mini-rag ships with.
+  const CORPUS = [
+    { src: "llm-basics", text: "A large language model predicts the next token from the tokens before it. A tokenizer first splits text into tokens, roughly word-pieces. Because the model only knows its training data, it cannot answer questions about private documents or recent events, and it may hallucinate, producing fluent text that is simply wrong." },
+    { src: "attention", text: "The transformer architecture relies on self-attention. Attention lets each token look at every other token and decide which ones are relevant, so the model can relate words that are far apart. The context window is the maximum number of tokens the model can attend to at once." },
+    { src: "embeddings", text: "An embedding model maps text to a fixed-length vector so that texts with similar meaning land close together. Similarity is measured with cosine similarity, the cosine of the angle between two vectors. Embeddings are what make semantic search possible, comparing meaning instead of keywords." },
+    { src: "rag", text: "Retrieval-Augmented Generation gives a language model external knowledge at query time. Documents are chunked, embedded, and stored, then the most similar chunks are retrieved into the prompt. The model answers from that context and cites its sources, which reduces hallucination." },
+    { src: "chunking", text: "Chunking splits documents for retrieval. Chunks that are too large mix several topics and blur their embedding, hurting precision. Chunks that are too small lose the context needed to answer. A few hundred tokens with some overlap is a common and effective choice." },
+    { src: "reranking", text: "Nearest-neighbour search often returns near-duplicate chunks that repeat the same fact. Maximal Marginal Relevance reranks results to balance relevance against diversity, so the context window holds complementary information rather than redundant passages." }
+  ];
+
+  const STOP = new Set(("the a an of to in is are and or for on with as at by it this that be was were what which how does do did can will from into about who why when a an your you i").split(" "));
+  function stem(w) {
+    for (const suf of ["'s", "ing", "ed", "es", "s"]) {
+      if (w.endsWith(suf) && w.length - suf.length >= 3) return w.slice(0, -suf.length);
+    }
+    return w;
+  }
+  function contentWords(text) {
+    const out = new Set();
+    for (const raw of (text.toLowerCase().match(/[a-z0-9]+/g) || [])) {
+      if (!STOP.has(raw) && raw.length > 1) out.add(stem(raw));
+    }
+    return out;
+  }
+  const esc = s => s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+  function score(qWords, text) {
+    const tw = contentWords(text);
+    let overlap = 0;
+    qWords.forEach(w => { if (tw.has(w)) overlap++; });
+    return qWords.size ? overlap / Math.sqrt(qWords.size * tw.size || 1) : 0;
+  }
+
+  const cardsEl = document.getElementById("cards");
+  const answerEl = document.getElementById("answer");
+  const promptEl = document.getElementById("promptbox");
+  const input = document.getElementById("q");
+
+  function highlight(text, qWords) {
+    return esc(text).replace(/[A-Za-z0-9]+/g, m => qWords.has(stem(m.toLowerCase())) ? "<mark>" + m + "</mark>" : m);
+  }
+
+  function run() {
+    const q = input.value.trim();
+    const qWords = contentWords(q);
+    const ranked = CORPUS.map((c, i) => ({ i, c, s: score(qWords, c.text) }))
+                         .sort((a, b) => b.s - a.s);
+    const topK = 3;
+    const hitIds = new Set(ranked.slice(0, topK).filter(r => r.s > 0).map(r => r.i));
+
+    // cards in original order, marked if retrieved
+    cardsEl.innerHTML = CORPUS.map((c, i) => {
+      const r = ranked.find(x => x.i === i);
+      const hit = hitIds.has(i);
+      const cls = "card" + (hit ? " hit" : (hitIds.size ? " dim" : ""));
+      return `<div class="${cls}"><div class="src"><span>${esc(c.src)}</span>`
+           + `<span class="score">${hit ? "cos " + r.s.toFixed(2) : ""}</span></div>`
+           + `<div class="txt">${highlight(c.text, qWords)}</div></div>`;
+    }).join("");
+
+    const retrieved = ranked.slice(0, topK).filter(r => r.s > 0);
+
+    // build the prompt
+    let prompt = "Answer using ONLY these passages. Cite with [n]. If they don't\ncontain the answer, say you don't know.\n\n";
+    retrieved.forEach((r, n) => { prompt += `[${n + 1}] (${r.c.src})\n${r.c.text}\n\n`; });
+    prompt += "Question: " + (q || "(empty)") + "\nAnswer:";
+    promptEl.textContent = prompt;
+
+    // extractive answer: best sentences from retrieved passages
+    if (!retrieved.length) {
+      answerEl.innerHTML = "<em>I don't know — no passage in the knowledge base matches this question.</em>";
+      return;
+    }
+    const scored = [];
+    retrieved.forEach((r, n) => {
+      r.c.text.split(/(?<=[.!?])\s+/).forEach(sent => {
+        if (sent.trim().length < 15) return;
+        const sw = contentWords(sent);
+        let ov = 0; qWords.forEach(w => { if (sw.has(w)) ov++; });
+        if (ov) scored.push({ ov, cite: n + 1, sent: sent.trim() });
+      });
+    });
+    scored.sort((a, b) => b.ov - a.ov || a.cite - b.cite);
+    const seen = new Set();
+    const picked = [];
+    for (const s of scored) {
+      if (seen.has(s.sent)) continue;
+      seen.add(s.sent);
+      picked.push(`${esc(s.sent)} <span class="cite">[${s.cite}]</span>`);
+      if (picked.length >= 2) break;
+    }
+    answerEl.innerHTML = picked.length
+      ? picked.join(" ")
+      : "<em>I don't know — the retrieved passages don't answer this question.</em>";
+  }
+
+  document.getElementById("askBtn").addEventListener("click", run);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") run(); });
+  document.getElementById("examples").addEventListener("click", e => {
+    if (e.target.tagName === "BUTTON") { input.value = e.target.textContent; run(); }
+  });
+  run(); // resting state is a complete, answered example
+})();
+</script>
