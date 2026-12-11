@@ -23,16 +23,12 @@ A language model only knows what it was trained on. It can't see your private do
 
 ## The pipeline
 
-```mermaid
-flowchart LR
-    subgraph Ingest["INGEST · once per document"]
-        A[Documents] --> B[Chunk] --> C[Embed] --> D[(Vector store)]
-    end
-    subgraph Query["QUERY · every question"]
-        Q[Question] --> E[Embed] --> F[Search] --> G[MMR rerank] --> H[Build prompt] --> I[LLM] --> J[Cited answer]
-    end
-    D -. nearest chunks .-> F
-```
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/pipeline-dark.svg">
+    <img alt="The mini-rag pipeline. Ingest, once per document: Documents to Chunk to Embed into a Vector store. Query, every question: Question to Embed to Search to Rerank (MMR) to Generate to a cited Answer, with the Search step pulling the nearest chunks from the vector store." src="docs/pipeline-light.svg" width="100%">
+  </picture>
+</p>
 
 | Stage | What it does | Why it matters | Module |
 |---|---|---|---|
