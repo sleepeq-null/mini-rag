@@ -22,6 +22,7 @@ import os
 import re
 from typing import Protocol, runtime_checkable
 
+from .stopwords import STOPWORDS
 from .types import ScoredChunk
 
 RAG_SYSTEM = (
@@ -32,11 +33,6 @@ RAG_SYSTEM = (
 )
 
 _WORD = re.compile(r"[a-z0-9]+")
-_STOP = {
-    "the", "a", "an", "of", "to", "in", "is", "are", "and", "or", "for", "on", "with",
-    "as", "at", "by", "it", "this", "that", "be", "was", "were", "what", "which", "how",
-    "does", "do", "did", "can", "will", "from", "into", "about", "who", "whom", "why", "when",
-}
 
 
 def build_prompt(question: str, contexts: list[ScoredChunk]) -> str:
@@ -65,7 +61,7 @@ def _stem(word: str) -> str:
 
 
 def _content_words(text: str) -> set[str]:
-    return {_stem(w) for w in _WORD.findall(text.lower()) if w not in _STOP and len(w) > 1}
+    return {_stem(w) for w in _WORD.findall(text.lower()) if w not in STOPWORDS and len(w) > 1}
 
 
 class ExtractiveLLM:

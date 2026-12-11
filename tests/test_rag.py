@@ -1,12 +1,16 @@
 """Tests run fully offline: the hashing embedder and extractive LLM are deterministic."""
 
+import os
+import subprocess
+import sys
+
 import numpy as np
 import pytest
 
 from minirag import RagPipeline
 from minirag.chunking import chunk_document, split_sentences
 from minirag.corpus import SAMPLE_CORPUS
-from minirag.embeddings import HashingEmbedder
+from minirag.embeddings import APIEmbedder, HashingEmbedder
 from minirag.evaluate import EvalCase, evaluate
 from minirag.llm import ExtractiveLLM, build_prompt
 from minirag.store import VectorStore
@@ -57,6 +61,37 @@ def test_similar_text_scores_higher_than_unrelated():
     related = emb.embed(["embeddings are compared with cosine similarity"])[0]
     unrelated = emb.embed(["the weather in Paris was cold today"])[0]
     assert float(related @ q) > float(unrelated @ q)
+
+
+@pytest.mark.parametrize("hash_seed", ["1", "2"])
+def test_embeddings_are_stable_across_processes(hash_seed):
+    # `minirag ingest` and `minirag ask` are separate processes, so vectors must match between them.
+    code = "from minirag.embeddings import HashingEmbedder as H; print(H(dim=64).embed(['hello world'])[0].tolist())"
+    env = {**os.environ, "PYTHONHASHSEED": hash_seed}
+    out = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, check=True).stdout
+    here = HashingEmbedder(dim=64).embed(["hello world"])[0].tolist()
+    assert out.strip() == str(here)
+
+
+def test_api_embedder_defaults_match_provider():
+    openai = APIEmbedder(provider="openai", api_key="test")
+    voyage = APIEmbedder(provider="voyage", api_key="test")
+    assert (openai.model, openai.dim) == ("text-embedding-3-small", 1536)
+    assert (voyage.model, voyage.dim) == ("voyage-4", 1024)
+
+
+def test_api_embedder_custom_model_needs_dim():
+    with pytest.raises(ValueError):
+        APIEmbedder(model="text-embedding-3-large", api_key="test")
+    assert APIEmbedder(model="text-embedding-3-large", dim=3072, api_key="test").dim == 3072
+
+
+@pytest.mark.parametrize("seed", range(5))
+def test_question_filler_words_do_not_drown_the_topic(seed):
+    pipe = RagPipeline(embedder=HashingEmbedder(seed=seed))
+    pipe.ingest_texts(SAMPLE_CORPUS)
+    sources = [sc.chunk.source for sc in pipe.retriever.retrieve("What does MMR do?", k=3)]
+    assert "reranking.md" in sources
 
 
 # --- store ----------------------------------------------------------------- #

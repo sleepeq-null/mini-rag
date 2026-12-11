@@ -1,7 +1,7 @@
 # mini-rag
 
 ![Python](https://img.shields.io/badge/python-3.10+-3776ab)
-![Tests](https://img.shields.io/badge/tests-14_passing-2ea44f)
+[![Tests](https://github.com/sleepeq-null/mini-rag/actions/workflows/tests.yml/badge.svg)](https://github.com/sleepeq-null/mini-rag/actions/workflows/tests.yml)
 ![Runs offline](https://img.shields.io/badge/runs_offline-no_API_keys-0e8a8f)
 ![License](https://img.shields.io/badge/license-MIT-444)
 
@@ -9,7 +9,7 @@ A small **Retrieval-Augmented Generation** engine — the architecture behind "c
 
 It runs the full pipeline every production system uses, but with **no API keys and no cloud calls**: a deterministic local embedder and an extractive answerer stand in for the paid pieces, so you can clone it and watch retrieval work in about ten seconds. When you want real semantic search and fluent answers, you swap in provider adapters and nothing else changes.
 
-**▶ [Interactive explainer: how RAG works](https://claude.ai/artifact/La6MKP49PavZG99ja4EBsZ)** — a visual walkthrough with a live retrieval demo you can type into. Start there if you want the concept before the code.
+**▶ [Interactive explainer: how RAG works](docs/how-rag-works.html)** — a visual walkthrough with a live retrieval demo you can type into. Clone the repo and open the file in a browser. Start there if you want the concept before the code.
 
 ```bash
 pip install -e .
@@ -45,14 +45,14 @@ A language model only knows what it was trained on. It can't see your private do
 $ minirag demo
 
 Q: What is retrieval-augmented generation and why does it reduce hallucination?
-  Retrieval-Augmented Generation gives a language model access to external
+  Retrieval-Augmented Generation (RAG) gives a language model access to external
   knowledge at query time. [1] RAG reduces hallucination because the model is
   grounded in retrieved evidence, and it lets you answer questions about private
   or up-to-date data without retraining the model. [1]
-  sources: rag.md
+  sources: rag.md, reranking.md, attention.md
 
 $ minirag eval
-  6 cases | retrieval recall@k: 100% | answer keyword coverage: 75%
+  6 cases | retrieval recall@k: 100% | answer keyword coverage: 88%
 ```
 
 ## Use it as a library
@@ -82,7 +82,10 @@ pipe = RagPipeline(embedder=APIEmbedder(provider="openai"), llm=AnthropicLLM(mod
 ```
 
 ```bash
-minirag ingest ./docs -i ./index
+pip install -e ".[providers]" anthropic      # then set OPENAI_API_KEY and ANTHROPIC_API_KEY
+
+# use the same embedder for both steps: vectors from different embedders are not comparable
+minirag ingest ./docs -i ./index --embedder openai
 minirag ask "how does attention work?" -i ./index --embedder openai --llm anthropic
 ```
 
@@ -97,7 +100,7 @@ minirag ask "how does attention work?" -i ./index --embedder openai --llm anthro
 
 ```bash
 pip install -e ".[dev]"
-pytest          # 14 tests, all offline
+pytest          # 23 tests, all offline
 ```
 
 MIT licensed. Built by [sleepeq-null](https://github.com/sleepeq-null).

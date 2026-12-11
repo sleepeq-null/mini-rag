@@ -17,12 +17,15 @@ Two implementations:
 
 from __future__ import annotations
 
+import hashlib
 import math
 import os
 import re
 from typing import Protocol, runtime_checkable
 
 import numpy as np
+
+from .stopwords import STOPWORDS
 
 _TOKEN = re.compile(r"[a-z0-9]+")
 
@@ -52,7 +55,8 @@ class HashingEmbedder:
 
     def _features(self, text: str) -> dict[str, float]:
         text = text.lower()
-        words = _TOKEN.findall(text)
+        # without this, "what does X do" matches on "what does do" as strongly as on X
+        words = [w for w in _TOKEN.findall(text) if w not in STOPWORDS]
         counts: dict[str, int] = {}
         for w in words:
             counts[f"w:{w}"] = counts.get(f"w:{w}", 0) + 1
@@ -67,7 +71,10 @@ class HashingEmbedder:
         return {k: 1.0 + math.log(v) for k, v in counts.items()}
 
     def _bucket(self, feature: str) -> tuple[int, float]:
-        h = hash((self.seed, feature)) & 0xFFFFFFFF
+        # Not the built-in hash(): Python salts it per process, so an index saved by one
+        # run could not be searched by the next.
+        digest = hashlib.blake2b(f"{self.seed}:{feature}".encode("utf-8"), digest_size=4).digest()
+        h = int.from_bytes(digest, "big")
         bucket = h % self.dim
         sign = 1.0 if (h >> 31) & 1 else -1.0  # signed hashing reduces collisions
         return bucket, sign
@@ -81,22 +88,35 @@ class HashingEmbedder:
         return _l2_normalize(out)
 
 
+# provider -> (default model, its vector size)
+_API_DEFAULTS = {
+    "openai": ("text-embedding-3-small", 1536),
+    "voyage": ("voyage-4", 1024),
+}
+
+
 class APIEmbedder:
     """Calls a real embedding API. OpenAI-compatible by default; also supports Voyage.
 
     Set OPENAI_API_KEY (or VOYAGE_API_KEY with provider="voyage"). Requires httpx.
+    Each provider has a default model; if you pass your own `model`, pass its `dim` too.
     """
 
     def __init__(
         self,
-        model: str = "text-embedding-3-small",
-        dim: int = 1536,
+        model: str | None = None,
+        dim: int | None = None,
         provider: str = "openai",
         api_key: str | None = None,
         base_url: str | None = None,
     ) -> None:
-        self.model = model
-        self.dim = dim
+        if provider not in _API_DEFAULTS:
+            raise ValueError(f"unknown provider '{provider}', expected one of {sorted(_API_DEFAULTS)}")
+        default_model, default_dim = _API_DEFAULTS[provider]
+        if model not in (None, default_model) and dim is None:
+            raise ValueError(f"pass dim= along with model='{model}' so the store is sized correctly")
+        self.model = model or default_model
+        self.dim = dim or default_dim
         self.provider = provider
         self.api_key = api_key or os.environ.get("VOYAGE_API_KEY" if provider == "voyage" else "OPENAI_API_KEY", "")
         self.base_url = base_url or (
